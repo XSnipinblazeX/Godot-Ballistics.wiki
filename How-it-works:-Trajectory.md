@@ -1,157 +1,121 @@
-## How It Works: Trajectory Script
+# How It Works
 
-This page provides an in-depth explanation of how the trajectory script operates, including how it utilizes cached data, the physics calculations involved, and the overall simulation process.
+## Initialization and Variables
 
----
+### Variables
+- **`mass`**: Defines the mass of the projectile.
+- **`iV`**: Sets the initial velocity magnitude of the projectile.
+- **`direction`**: Specifies the initial travel direction of the projectile as a `Vector3`.
+- **`spin`**: Represents the initial angular velocity vector of the projectile.
+- **`angDamp`**: Angular damping coefficient to simulate spin reduction.
+- **`linDamp`**: Linear damping coefficient to simulate air resistance.
+- **`Dia`**: Diameter of the projectile.
+- **`area`**: Cross-sectional area of the projectile exposed to air resistance.
+- **`Air_density`**: Density of the air through which the projectile travels.
+- **`rps`**: Revolutions per second of the projectile’s spin.
+- **`GRAV`**: Acceleration due to gravity.
+- **`MoI`**: Moment of inertia, affecting how the spin changes.
+- **`max_time`**: Maximum time for simulation.
+- **`time_step`**: Time increment for updating the simulation.
+- **`file_path`**: Path for saving and loading simulation data.
+- **`tnt`**: Mass of TNT for penetration calculations.
+- **`capped`**, **`ballisticCap`**, **`fuseSensitivity`**, **`fuseDelayDistance`**: Parameters related to penetration, fusing, and ballistic caps.
 
-## Overview
+## Penetration Calculation (`_get_penetration_over_speed`)
 
-The trajectory script simulates the trajectory of a projectile in a 3D space, considering physical forces such as gravity, drag, the Magnus effect (spin-induced force), and collision interactions. The script uses caching to store simulation data, which optimizes performance and reduces computational overhead.
+### Purpose
+Calculates the projectile’s penetration capability based on its speed and mass.
 
----
+### Equation
+The penetration is calculated using the formula:
 
-## Cached Data Utilization
+$' \[
+\text{penetration} = \left(\frac{v^{1.43} \cdot m^{0.71}}{kf_{br}^{1.43} \cdot \left(\frac{cal}{100}\right)^{1.07}}\right) \cdot 100 \cdot k_{nap} \cdot kf_{apcbc}
+]\ '$
 
-### Purpose of Cached Data
+Where:
+- \( v \) is the velocity of the projectile.
+- \( m \) is the mass of the projectile.
+- \( kf_{br} \) is the calibration factor related to ballistic resistance.
+- \( cal \) is the calibration value related to diameter.
+- \( k_{nap} \) is a factor dependent on TNT mass.
+- \( kf_{apcbc} \) is a factor related to armor-piercing capability.
 
-Cached data is used to avoid recalculating the projectile’s trajectory on every run. By saving simulation data to a file and loading it when needed, the script enhances performance and reduces the computational load.
+## Simulation Initialization (`_ready`)
 
-### Data Storage and Structure
+### Purpose
+Sets up the initial conditions for the projectile's trajectory simulation and handles data storage.
 
-1. **Data Collection**
+1. Initializes velocity and position.
+2. Calculates air resistance.
+3. Loads or simulates data based on whether the data file exists.
 
-   - The script records two main types of data during simulation:
-     - **Velocity Data**: Includes the projectile’s velocity and its change (delta) over time.
-     - **Spin Data**: Includes the projectile’s spin and its change (delta) over time.
-   - Data is collected at intervals defined by `time_step`.
+## Data Simulation (`simulate_data`, `compute_data`)
 
-2. **Saving Data**
+### Purpose
+Simulates the projectile’s trajectory over time and saves the results.
 
-   - The `save_data()` function writes the collected data to a JSON file.
-   - The data is structured as follows:
-     ```json
-     {
-       "velocity_data": [
-         {
-           "time": <timestamp>,
-           "velocity": {"x": <x>, "y": <y>, "z": <z>},
-           "delta_velocity": {"x": <x>, "y": <y>, "z": <z>}
-         },
-         ...
-       ],
-       "spin_data": [
-         {
-           "time": <timestamp>,
-           "spin": {"x": <x>, "y": <y>, "z": <z>},
-           "delta_spin": {"x": <x>, "y": <y>, "z": <z>}
-         },
-         ...
-       ]
-     }
-     ```
-   - This JSON structure facilitates straightforward storage and retrieval of vector data.
+1. **`compute_data`**:
+   - Computes velocity and spin for each time step.
+   - Applies gravity, drag, and Magnus effect.
+   - Stores the results in arrays for later use.
 
-3. **Loading Data**
+2. **`simulate_data`**:
+   - Calls `compute_data` to generate data.
+   - Saves the simulated data to a file.
 
-   - The `load_data()` function reads the data from the JSON file and reconstructs it into a usable format.
-   - It parses the JSON data and converts it into `Vector3` objects for velocity and spin.
+## Movement Calculation (`Move`)
 
-### Usage of Cached Data
+### Purpose
+Calculates the new velocity of the projectile considering gravity, air drag, and Magnus effect.
 
-- **Data Access**: During simulation, the script retrieves historical values of velocity and spin from the cached data.
-- **Interpolation**: To provide smooth trajectory simulation, the script interpolates between cached values if querying for a specific time point.
+### Equations
 
----
+- **Gravity Effect**:
+  $' \[
+  \text{velocity}_y = \text{velocity}_y + GRAV \cdot \text{delta}
+  \] '$
 
-## Physics Calculations
+- **Drag Force**:
+  $' \[
+  \text{dragforce} = \text{airRes} \cdot \text{velocity.lengthsquared()} \cdot linDamp
+  \] '$
+  $' \[
+  \text{velocity} = \text{velocity} - \text{velocity.normalized()} \cdot \text{dragforce} \cdot \text{delta}^2 \cdot \text{timestep}
+  \] '$
 
-### Motion Simulation
+- **Magnus Effect**:
+ $' \[
+  \text{magnusforce} = \left(\text{spin} \cdot rps\right) \cdot \frac{Dia}{2} \cdot \frac{1}{\text{mass} \cdot (\text{velocity.length()} \cdot 2)}
+  \]
+  \[
+  \text{velocity} = \text{velocity} + \text{magnusforce} \cdot \text{delta}
+  \] '$
 
-1. **Gravity Effect**
+## Collision Detection (`_physics_process`)
 
-   - **Equation**: 
-     ```gdscript
-     velocity.y += GRAV * delta
-     ```
-   - Gravity continuously affects the vertical component of the velocity, causing the projectile to accelerate downward.
+### Purpose
+Detects collisions and calculates the impact effects.
 
-2. **Drag Force**
+1. Uses raycasting to predict the projectile’s next position and check for collisions.
+2. If a collision is detected:
+   - Updates the projectile’s position.
+   - Calls a collision handler to process the collision effects.
+   - Adjusts velocity and spin based on the collision response.
 
-   - **Calculation**:
-     ```gdscript
-     var drag_force = airRes * _velocity.length_squared() * linDamp
-     _velocity -= _velocity.normalized() * drag_force * delta * delta * time_step
-     ```
-   - Drag is proportional to the square of the velocity and acts opposite to the direction of motion, reducing the velocity over time.
+## Data Storage (`save_data`, `load_data`)
 
-3. **Magnus Effect**
+### Purpose
+Handles the saving and loading of simulation data.
 
-   - **Calculation**:
-     ```gdscript
-     var magnus_force = (spin * rps) * (Dia / 2) / (mass * (_velocity.length() * 2))
-     _velocity += magnus_force * delta
-     ```
-   - The Magnus effect, caused by the projectile’s spin, is modeled as a force perpendicular to both the spin and velocity vectors. This force affects the trajectory based on the spin rate and velocity of the projectile.
+1. **`save_data`**:
+   - Saves velocity and spin data to a JSON file.
 
-### Spin Dynamics
+2. **`load_data`**:
+   - Loads velocity and spin data from a JSON file.
 
-1. **Angular Drag**
-
-   - **Calculation**:
-     ```gdscript
-     var angDrag = -angDamp * spin * (Dia / 2)
-     var torque = -(Dia / 2) * angDrag
-     ```
-   - Angular drag reduces the spin over time, similar to how air resistance affects linear velocity. The torque generated by this drag influences the spin.
-
-2. **Spin Update**
-
-   - **Equation**:
-     ```gdscript
-     var angAccel = torque / MoI
-     spin -= angAccel * delta
-     ```
-   - Angular acceleration is calculated based on torque and the moment of inertia (`MoI`), updating the spin vector over time.
-
----
-
-## Collision Detection and Response
-
-### Raycasting
-
-- **Setup**:
-  ```gdscript
-  var query = PhysicsRayQueryParameters3D.create(origin, end)
-  query.exclude = [self]
-  query.collide_with_areas = true
-  ```
-- The script uses a `RayCast3D` node to project a ray from the projectile’s current position to its predicted position, checking for intersections with other objects.
-
-### Collision Handling
-
-1. **Collision Detection**
-
-   - The script checks for intersections between the projected ray and other objects. If a collision is detected, it updates the projectile’s position and properties accordingly.
-
-2. **Response Calculation**
-
-   - **Penetration Depth**:
-     ```gdscript
-     var penetration = get_pen_at_speed(velocity.length())
-     ```
-   - Calculates how deeply the projectile penetrates upon impact. This value is derived from the velocity and projectile characteristics.
-   - The projectile’s velocity and spin are updated based on the collision response. For example:
-     ```gdscript
-     velocity = collision_response["velocity"]
-     spin -= collision_response["spin"]
-     ```
-
----
+   Parses and converts JSON data into usable format for simulation.
 
 ## Summary
 
-The trajectory script provides a comprehensive simulation of projectile motion, utilizing physics principles such as gravity, drag, the Magnus effect, and collision interactions. By leveraging cached data for efficiency, the script optimizes performance and accuracy in trajectory simulation.
-
----
-
-This detailed explanation should help users understand the technical workings of the `SaveableTrajectory` script, including how it handles data and performs physics calculations.
+This script simulates the trajectory of a projectile taking into account gravity, drag, Magnus effect, and penetration characteristics. It uses advanced calculations to predict the projectile’s behavior and incorporates data storage to optimize performance. The simulation can be adjusted with various parameters to match different projectile types and conditions.
